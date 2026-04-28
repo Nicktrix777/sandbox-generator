@@ -1,0 +1,19 @@
+services:
+  controller:
+    build: ./controller
+    container_name: ai-controller
+
+    ports:
+      - "8000:8000"
+
+    volumes:
+      - ${PWD}/workspace:/workspace
+      - ${PWD}/audit:/audit
+      - /var/run/docker.sock:/var/run/docker.sock
+
+    environment:
+      WORKSPACE_PATH: /workspace
+      HOST_WORKSPACE_PATH: ${PWD}/workspace
+      AUDIT_PATH: /audit
+
+    restart: unless-stopped
