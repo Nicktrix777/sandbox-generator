@@ -10,7 +10,7 @@ import sys
 # ensure controller package is importable
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from controller.core.filesystem import SecureFilesystem, FilesystemSecurityError, WORKSPACE_ROOT
+from filesystem.secure_fs import SecureFilesystem, FilesystemSecurityError
 
 
 # fixture not required; we pass workspace explicitly to constructor

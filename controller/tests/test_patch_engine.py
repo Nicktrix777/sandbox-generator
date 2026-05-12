@@ -4,8 +4,8 @@ import sys, os
 # make controller importable
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from controller.tools.patch_engine import PatchEngine, PatchValidationError
-from controller.core.filesystem import SecureFilesystem, FilesystemSecurityError
+from filesystem.patch_engine import PatchEngine, PatchError
+from filesystem.secure_fs import SecureFilesystem, FilesystemSecurityError
 
 
 def test_patch_modify_file(tmp_path):
@@ -17,7 +17,7 @@ def test_patch_modify_file(tmp_path):
     diff = """
 --- main.py
 +++ main.py
-@@
+@@ -1 +1 @@
 -print("hello")
 +print("hello world")
 """
@@ -37,7 +37,7 @@ def test_patch_create_new_file(tmp_path):
     diff = """
 --- new.py
 +++ new.py
-@@
+@@ -0,0 +1 @@
 +print("new file")
 """
 
@@ -60,7 +60,7 @@ def test_patch_delete_line(tmp_path):
     diff = """
 --- test.py
 +++ test.py
-@@
+@@ -1,2 +1 @@
 -print('debug')
  print('keep')
 """
@@ -82,7 +82,7 @@ def test_patch_dry_run(tmp_path):
     diff = """
 --- app.py
 +++ app.py
-@@
+@@ -1 +1 @@
 -print(1)
 +print(2)
 """
@@ -102,7 +102,7 @@ def test_invalid_patch_empty(tmp_path):
     fs = SecureFilesystem(tmp_path)
     engine = PatchEngine(fs)
 
-    with pytest.raises(PatchValidationError):
+    with pytest.raises(PatchError):
         engine.apply_patch("file.py", "")
 
 
@@ -111,12 +111,12 @@ def test_invalid_patch_missing_headers(tmp_path):
     engine = PatchEngine(fs)
 
     diff = """
-@@
+@@ -1 +1 @@
 -print("hello")
 +print("hi")
 """
 
-    with pytest.raises(PatchValidationError):
+    with pytest.raises(PatchError):
         engine.apply_patch("file.py", diff)
 
 
@@ -127,7 +127,7 @@ def test_patch_workspace_escape_attempt(tmp_path):
     diff = """
 --- ../../etc/passwd
 +++ ../../etc/passwd
-@@
+@@ -1 +1 @@
 -root:x
 +evil
 """

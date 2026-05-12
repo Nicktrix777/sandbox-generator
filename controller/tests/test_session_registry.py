@@ -2,15 +2,13 @@ from pathlib import Path
 import sys, os
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from controller.core.session_registry import SessionRegistry
-from controller.core.state_machine import SessionState
+from sessions.registry import SessionRegistry
+from sessions.registry import SessionState
 
 
-def test_create_session(tmp_path):
+def test_create_session(tmp_path, mock_redis):
 
-    registry_file = tmp_path / "registry.json"
-
-    registry = SessionRegistry(registry_file)
+    registry = SessionRegistry(mock_redis)
 
     registry.create_session(
         session_id="test-session",
@@ -27,11 +25,9 @@ def test_create_session(tmp_path):
     assert session["state"] == SessionState.RUNNING.name
 
 
-def test_update_state(tmp_path):
+def test_update_state(tmp_path, mock_redis):
 
-    registry_file = tmp_path / "registry.json"
-
-    registry = SessionRegistry(registry_file)
+    registry = SessionRegistry(mock_redis)
 
     registry.create_session(
         session_id="abc",

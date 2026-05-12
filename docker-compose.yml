@@ -1,19 +1,132 @@
 services:
+  # ------------------------------------------------------------------
+  # Docker-in-Docker daemon
+  # All session containers run inside dind — completely isolated from
+  # the host Docker daemon. The controller connects via TLS on port 2376.
+  # ------------------------------------------------------------------
+  dind:
+    image: docker:dind
+    privileged: true              # required for dind — does NOT expose host
+    container_name: ai-dind
+    networks:
+      default:
+        aliases:
+          - docker
+    environment:
+      DOCKER_TLS_CERTDIR: /certs
+    volumes:
+      - dind-certs:/certs
+      - dind-workspace:/workspace
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "docker", "info"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ------------------------------------------------------------------
+  # AI Runtime Controller
+  # Connects to dind over TLS — never touches the host Docker socket.
+  # ------------------------------------------------------------------
   controller:
     build: ./controller
     container_name: ai-controller
-
+    depends_on:
+      dind:
+        condition: service_healthy
     ports:
       - "8000:8000"
-
     volumes:
-      - ${PWD}/workspace:/workspace
-      - ${PWD}/audit:/audit
-      - /var/run/docker.sock:/var/run/docker.sock
-
+      - dind-certs:/certs:ro       # TLS certs for connecting to dind
+      - dind-workspace:/workspace  # shared workspace (scoped per session)
     environment:
+      # Docker connection (dind via TLS — no host socket)
+      DOCKER_HOST: tcp://docker:2376
+      DOCKER_TLS_VERIFY: "1"
+      DOCKER_CERT_PATH: /certs/client
+      # Application paths
       WORKSPACE_PATH: /workspace
-      HOST_WORKSPACE_PATH: ${PWD}/workspace
-      AUDIT_PATH: /audit
-
+      HOST_WORKSPACE_PATH: /workspace
+      AUDIT_PATH: /workspace/audit
+      REDIS_URL: redis://redis:6379/1
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/sandbox
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin
     restart: unless-stopped
+
+  # ------------------------------------------------------------------
+  # AI Runtime Background Worker
+  # Consumes jobs from Redis Streams (async builds and tests).
+  # ------------------------------------------------------------------
+  worker:
+    build: ./controller
+    container_name: ai-worker
+    command: python worker.py
+    depends_on:
+      dind:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    volumes:
+      - dind-certs:/certs:ro
+      - dind-workspace:/workspace
+    environment:
+      DOCKER_HOST: tcp://docker:2376
+      DOCKER_TLS_VERIFY: "1"
+      DOCKER_CERT_PATH: /certs/client
+      WORKSPACE_PATH: /workspace
+      HOST_WORKSPACE_PATH: /workspace
+      AUDIT_PATH: /workspace/audit
+      REDIS_URL: redis://redis:6379/1
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/sandbox
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin
+    restart: unless-stopped
+
+  # ------------------------------------------------------------------
+  # Redis Event Bus & State Store
+  # ------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: ai-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+
+  postgres:
+    image: postgres:15-alpine
+    container_name: sandbox-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: sandbox
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    restart: unless-stopped
+
+  minio:
+    image: minio/minio:latest
+    container_name: sandbox-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - minio-data:/data
+    restart: unless-stopped
+
+volumes:
+  dind-certs:
+  dind-workspace:
+  redis-data:
+  postgres-data:
+  minio-data:

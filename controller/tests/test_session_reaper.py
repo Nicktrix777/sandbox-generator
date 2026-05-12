@@ -4,14 +4,13 @@ from datetime import datetime, timezone, timedelta
 import sys, os
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from controller.core.session_registry import SessionRegistry
-from controller.core.session_reaper import SessionReaper
+from sessions.registry import SessionRegistry
+from sessions.reaper import SessionReaper
 
 
-def test_reaper_cleans_expired_sessions(tmp_path):
+def test_reaper_cleans_expired_sessions(tmp_path, mock_redis):
 
-    registry_file = tmp_path / "registry.json"
-    registry = SessionRegistry(registry_file)
+    registry = SessionRegistry(mock_redis)
 
     expired_time = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
 

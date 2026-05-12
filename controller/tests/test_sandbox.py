@@ -3,7 +3,7 @@ import sys, os
 # make controller importable
 sys.path.append(os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
-from controller.tools.sandbox import Sandbox
+from execution.sandbox import Sandbox
 
 
 def test_python_sandbox_execution(tmp_path):
