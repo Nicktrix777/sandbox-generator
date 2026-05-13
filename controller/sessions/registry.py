@@ -134,6 +134,7 @@ class SessionRegistry:
         keys = self.redis.keys("session:*")
         result = {}
         for key in keys:
-            session_id = key.split(":", 1)[1]
-            result[session_id] = self.redis.hgetall(key)
+            if key.count(":") == 1:
+                session_id = key.split(":", 1)[1]
+                result[session_id] = self.redis.hgetall(key)
         return result

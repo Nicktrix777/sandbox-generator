@@ -9,6 +9,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from infrastructure.logging import get_logger
+from infrastructure.sharding import get_workspace_path
 from filesystem.secure_fs import SecureFilesystem, FilesystemSecurityError
 from filesystem.patch_engine import PatchEngine
 
@@ -57,9 +58,10 @@ class FilesystemService:
 
     def list_files(self, session_id: str, path: str = "") -> list[str]:
         self.sessions._ensure(session_id)
-        base = (self.fs.workspace_root / session_id / path).resolve()
+        session_root = Path(get_workspace_path(session_id, str(self.fs.workspace_root)))
+        base = (session_root / path).resolve()
         try:
-            base.relative_to(self.fs.workspace_root / session_id)
+            base.relative_to(session_root)
         except Exception:
             self.logger.warning(
                 "fs_security_violation",

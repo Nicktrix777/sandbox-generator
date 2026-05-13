@@ -37,3 +37,20 @@ echo "Bash Sandbox"
 
     assert "Bash Sandbox" in result["output"]
 
+
+def test_bash_sandbox_execution_with_env(tmp_path):
+    sandbox = Sandbox(workspace_path=tmp_path)
+
+    code = """
+echo "$MY_TEST_VAR"
+"""
+
+    result = sandbox.execute(
+        workspace_id="test-workspace",
+        language="bash",
+        command=code,
+        env={"MY_TEST_VAR": "hello-env"}
+    )
+
+    assert "hello-env" in result["output"]
+

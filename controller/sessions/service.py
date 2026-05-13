@@ -63,6 +63,7 @@ class SessionService:
         user_id: str,
         image: Optional[str] = None,
         ttl_minutes: int = 60,
+        git_token: Optional[str] = None,
     ) -> str:
         # user_id is masked by PiiScrubber — safe to pass in extra
         self.logger.info(
@@ -71,11 +72,18 @@ class SessionService:
                 "event": "create_session_request",
                 "user_id": user_id,       # PiiScrubber masks this automatically
                 "ttl_minutes": ttl_minutes,
+                "has_git_token": git_token is not None,
             },
         )
         session_id = self.docker.create_session(
             user_id=user_id, image=image, ttl_minutes=ttl_minutes
         )
+
+        if git_token:
+            from infrastructure.credential_manager import CredentialManager
+            cred_mgr = CredentialManager(self.registry.redis)
+            cred_mgr.store_credentials(session_id, git_token=git_token)
+
         if self.redis_bus:
             self.redis_bus.emit_event("sandbox.session.created", {
                 "session_id": session_id,
@@ -106,6 +114,11 @@ class SessionService:
         active_minutes = self.registry.get_active_minutes(session_id)
         session = self.registry.get_session(session_id)
         self.docker.stop_session(session_id)
+
+        from infrastructure.credential_manager import CredentialManager
+        cred_mgr = CredentialManager(self.registry.redis)
+        cred_mgr.delete_credentials(session_id)
+
         self.metrics.record_session({
             "session_id": session_id,
             "user_id": session.get("user_id", ""),

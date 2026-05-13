@@ -45,6 +45,8 @@ services:
       DOCKER_TLS_VERIFY: "1"
       DOCKER_CERT_PATH: /certs/client
       # Application paths
+      NUM_SHARDS: "1"
+      NUM_CONTROLLERS: "1"
       WORKSPACE_PATH: /workspace
       HOST_WORKSPACE_PATH: /workspace
       AUDIT_PATH: /workspace/audit
@@ -75,6 +77,8 @@ services:
       DOCKER_HOST: tcp://docker:2376
       DOCKER_TLS_VERIFY: "1"
       DOCKER_CERT_PATH: /certs/client
+      NUM_SHARDS: "1"
+      NUM_CONTROLLERS: "1"
       WORKSPACE_PATH: /workspace
       HOST_WORKSPACE_PATH: /workspace
       AUDIT_PATH: /workspace/audit

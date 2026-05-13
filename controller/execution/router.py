@@ -59,7 +59,7 @@ def get_job_status(job_id: str):
 
 
 @router.get("/jobs/{job_id}/stream")
-def stream_job_output(job_id: str):
+async def stream_job_output(job_id: str):
     """Server-sent events stream — not wrapped in ApiResponse (streaming transport)."""
     svc = get_service("execution")
     job = svc.get_job(job_id)

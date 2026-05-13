@@ -10,6 +10,9 @@ import time
 import uuid
 import subprocess
 from pathlib import Path
+from typing import Dict, Optional
+
+from infrastructure.sharding import get_workspace_path
 
 
 class Sandbox:
@@ -36,7 +39,14 @@ class Sandbox:
             },
         }
 
-    def execute(self, workspace_id: str, language: str, command: str, timeout: int = 900) -> dict:
+    def execute(
+        self,
+        workspace_id: str,
+        language: str,
+        command: str,
+        env: Optional[Dict[str, str]] = None,
+        timeout: int = 900,
+    ) -> dict:
         """
         Execute code in the sandbox.
 
@@ -52,15 +62,27 @@ class Sandbox:
         if language not in self.runtimes:
             raise ValueError(f"Unsupported language: {language!r}")
 
-        workspace_dir = os.path.join(str(self.workspace_path), workspace_id)
+        workspace_dir = get_workspace_path(workspace_id, str(self.workspace_path))
         os.makedirs(workspace_dir, exist_ok=True)
 
         start = time.monotonic()
 
         if self.use_docker:
-            stdout, stderr, exit_code = self._run_in_docker(language, command, workspace_id, timeout)
+            stdout, stderr, exit_code = self._run_in_docker(
+                language,
+                command,
+                workspace_dir,
+                timeout,
+                env=env,
+            )
         else:
-            stdout, stderr, exit_code = self._run_in_subprocess(language, command, workspace_dir, timeout)
+            stdout, stderr, exit_code = self._run_in_subprocess(
+                language,
+                command,
+                workspace_dir,
+                timeout,
+                env=env,
+            )
 
         duration_ms = round((time.monotonic() - start) * 1000)
 
@@ -74,36 +96,55 @@ class Sandbox:
             "stderr_bytes": len(stderr.encode()),
         }
 
-    def _run_in_docker(self, language: str, command: str, workspace_id: str, timeout: int):
+    def _run_in_docker(
+        self,
+        language: str,
+        command: str,
+        workspace_dir: str,
+        timeout: int,
+        env: Optional[Dict[str, str]] = None,
+    ):
         runtime = self.runtimes[language]
         docker_command = ["python", "-c", command] if language == "python" else ["bash", "-c", command]
+        env_vars = env or {}
         try:
-            # Docker API doesn't have a direct timeout for run, we can use detach and wait
-            # But for simplicity, if run takes too long, we might need a separate thread.
-            # Actually, docker-py's wait() supports timeout via the underlying requests read timeout,
-            # but the easiest way here is to rely on the wrapper or just pass it to network wait if available.
-            # Alternatively, use docker exec with timeout.
-            # For now, let's wrap the docker call in an OS-level timeout or just rely on SessionReaper
-            # Wait, docker run does not have a timeout argument.
-            # Let's use `timeout` parameter for the HTTP read timeout
-            result = self.client.containers.run(
-                runtime["image"],
-                command=docker_command,
-                working_dir=f"/workspace/{workspace_id}",
-                volumes={
+            relative_workspace = os.path.relpath(workspace_dir, str(self.workspace_path))
+            container_workdir = f"/workspace/{relative_workspace}"
+            container_kwargs = {
+                "image": runtime["image"],
+                "command": docker_command,
+                "working_dir": container_workdir,
+                "volumes": {
                     self.host_workspace_path: {"bind": "/workspace", "mode": "rw"},
                 },
-                remove=True,
-                stdout=True,
-                stderr=True,
-                network_disabled=True,
-            )
-            return result.decode(), "", 0
+                "network_disabled": True,
+            }
+            if env_vars:
+                container_kwargs["environment"] = env_vars
+
+            container = self.client.containers.create(**container_kwargs)
+            container.start()
+            result = container.wait()
+            stdout = container.logs(stdout=True, stderr=False).decode()
+            stderr = container.logs(stdout=False, stderr=True).decode()
+            container.remove(force=True)
+            exit_code = result.get("StatusCode", 1)
+            return stdout, stderr, exit_code
         except Exception as e:
             return "", str(e), 1
 
-    def _run_in_subprocess(self, language: str, command: str, workspace_dir: str, timeout: int):
+    def _run_in_subprocess(
+        self,
+        language: str,
+        command: str,
+        workspace_dir: str,
+        timeout: int,
+        env: Optional[Dict[str, str]] = None,
+    ):
         try:
+            env_vars = os.environ.copy()
+            if env:
+                env_vars.update(env)
             if language == "python":
                 process = subprocess.run(
                     [sys.executable, "-c", command],
@@ -111,6 +152,7 @@ class Sandbox:
                     capture_output=True,
                     text=True,
                     timeout=timeout,
+                    env=env_vars,
                 )
             else:
                 process = subprocess.run(
@@ -119,6 +161,7 @@ class Sandbox:
                     capture_output=True,
                     text=True,
                     timeout=timeout,
+                    env=env_vars,
                 )
             return process.stdout, process.stderr, process.returncode
         except subprocess.TimeoutExpired as e:

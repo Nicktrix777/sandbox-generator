@@ -12,6 +12,7 @@ from pathlib import Path
 from typing import Optional
 
 from infrastructure.logging import get_logger
+from infrastructure.sharding import get_workspace_path
 from sessions.models import SessionState
 
 
@@ -46,7 +47,7 @@ class DockerSessionManager:
         image = image or self.DEFAULT_IMAGE
         container_name = f"{self.CONTAINER_PREFIX}{session_id}"
 
-        session_workspace = self.workspace_root / session_id
+        session_workspace = Path(get_workspace_path(session_id, str(self.workspace_root)))
         session_workspace.mkdir(parents=True, exist_ok=True)
 
         container = self._docker().containers.run(
@@ -121,10 +122,18 @@ class DockerSessionManager:
         if not session:
             raise ValueError(f"Session {session_id} not found")
 
+        session_workspace = Path(get_workspace_path(session_id, str(self.workspace_root)))
         container = self._docker().containers.run(
             session["image"],
             name=f"{self.CONTAINER_PREFIX}{session_id}",
             detach=True,
+            volumes={
+                str(session_workspace): {
+                    "bind": f"/workspace/{session_id}",
+                    "mode": "rw",
+                }
+            },
+            working_dir=f"/workspace/{session_id}",
             cap_drop=["ALL"],
             security_opt=["no-new-privileges:true"],
             mem_limit="512m",
@@ -176,7 +185,7 @@ class DockerSessionManager:
     def build_image(self, session_id: str) -> str:
         if not self.registry:
             raise RuntimeError("DockerSessionManager has no registry")
-        session_workspace = self.workspace_root / session_id
+        session_workspace = Path(get_workspace_path(session_id, str(self.workspace_root)))
         tag = f"{self.IMAGE_PREFIX}{session_id}:latest"
         self._docker().images.build(path=str(session_workspace), tag=tag)
         if self.registry:
@@ -186,7 +195,7 @@ class DockerSessionManager:
         return tag
 
     def build_image_with_logs(self, session_id: str):
-        session_workspace = self.workspace_root / session_id
+        session_workspace = Path(get_workspace_path(session_id, str(self.workspace_root)))
         tag = f"{self.IMAGE_PREFIX}{session_id}:latest"
         _, logs = self._docker().images.build(
             path=str(session_workspace), tag=tag

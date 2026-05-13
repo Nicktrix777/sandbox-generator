@@ -7,6 +7,7 @@ import os
 import json
 import uuid
 import redis
+import asyncio
 from typing import Dict, Any, Optional
 from datetime import datetime, timezone
 
@@ -37,9 +38,11 @@ class RedisBus:
             "status": "pending",
             "payload": json.dumps(payload),
             "created_at": datetime.now(timezone.utc).isoformat(),
-            "output": ""
+            "output": "",
+            "attempt_count": 0
         }
         self.client.hset(f"job:{job_id}", mapping=job_data)
+        self.client.expire(f"job:{job_id}", 86400)
         return job_id
 
     def update_job(self, job_id: str, status: str, output: str = None):
@@ -47,6 +50,9 @@ class RedisBus:
         if output is not None:
             updates["output"] = output
         self.client.hset(f"job:{job_id}", mapping=updates)
+
+    def increment_attempt_count(self, job_id: str) -> int:
+        return self.client.hincrby(f"job:{job_id}", "attempt_count", 1)
 
     def get_job(self, job_id: str) -> Optional[Dict[str, str]]:
         job = self.client.hgetall(f"job:{job_id}")
@@ -62,23 +68,25 @@ class RedisBus:
     def stream_output(self, job_id: str):
         key = f"job:{job_id}:output"
         last_index = 0
-        import time
-        while True:
-            job = self.get_job(job_id)
-            if not job:
-                yield f"data: {json.dumps({'error': 'job not found'})}\n\n"
-                break
-                
-            chunks = self.client.lrange(key, last_index, -1)
-            for chunk in chunks:
-                yield f"data: {json.dumps({'chunk': chunk})}\n\n"
-                last_index += 1
-                
-            if job["status"] in ("completed", "failed", "cancelled"):
-                yield f"data: {json.dumps({'status': job['status']})}\n\n"
-                break
-                
-            time.sleep(0.5)
+        import asyncio
+        async def _stream():
+            while True:
+                job = self.get_job(job_id)
+                if not job:
+                    yield f"data: {json.dumps({'error': 'job not found'})}\n\n"
+                    break
+                    
+                chunks = self.client.lrange(key, last_index, -1)
+                for chunk in chunks:
+                    yield f"data: {json.dumps({'chunk': chunk})}\n\n"
+                    last_index += 1
+                    
+                if job["status"] in ("completed", "failed", "dead"):
+                    yield f"data: {json.dumps({'status': job['status']})}\n\n"
+                    break
+                    
+                await asyncio.sleep(0.1)
+        return _stream()
 
     # ---------------------------------------------------------
     # Event Queue (Streams)

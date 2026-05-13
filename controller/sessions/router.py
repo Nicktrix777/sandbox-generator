@@ -25,6 +25,7 @@ def create_session(req: CreateSessionRequest):
             user_id=req.user_id,
             image=req.image,
             ttl_minutes=req.ttl_minutes,
+            git_token=req.git_token,
         )
         return ApiResponse(status="success", data=CreateSessionData(session_id=session_id))
     except Exception as exc:

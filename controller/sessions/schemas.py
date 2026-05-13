@@ -15,6 +15,7 @@ class CreateSessionRequest(BaseModel):
     user_id: str = Field(..., min_length=1, description="Owner of the session")
     image: Optional[str] = Field(None, description="Docker image to use; defaults to service default")
     ttl_minutes: int = Field(60, ge=1, le=1440, description="Session lifetime in minutes")
+    git_token: Optional[str] = Field(None, description="Per-session git token for authenticated git operations")
 
 
 class SetEnvRequest(BaseModel):
